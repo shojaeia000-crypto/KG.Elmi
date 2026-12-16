@@ -139,7 +139,7 @@ function go(v){S.view=v;closeD();$('#menu')?.classList.remove('on');side();({fee
 const soon=v=>main(`<h2 class=ttl>${{msg:'پیام‌رسان',quiz:'آزمون',settings:'تنظیمات'}[v]}</h2>`+empty('هنوز تنظیم نشده است.'));
 const tx=t=>esc(t).replace(/#([^\s#<&]+)/g,'<span class="ht">#$1</span>');
 async function feed(){
- let q=sb.from('posts').select('*,author:profiles(name),likes(user_id),category:categories(name)').order('created_at',{ascending:false});
+ let q=sb.from('posts').select('*,likes(user_id),category:categories(name)').order('created_at',{ascending:false});
  if(S.cat)q=q.eq('category_id',S.cat);if(S.q)q=q.ilike('body','%'+S.q.replace(/[%,]/g,'')+'%');const{data=[]}=await q;
  main(`<h2 class=ttl>${S.q?'نتایج جستجو':S.cat?esc(S.cats.find(c=>c.id==S.cat)?.name):'همه'}</h2>`+(data.length?data.map(p=>{const l=p.likes.length,me=p.likes.some(x=>x.user_id==S.me.id),ln=(p.body||'').split('\n'),rest=ln.slice(1).join('\n').trim();
  return`<article class="post"><div class="ph"><div class="av"><img src="icon-192.png" alt=""></div><div style="flex:1"><b>کارگروه علمی</b><i class="vf">✓</i><div class="mu">${fmt(p.created_at)} ${p.category?`· <span class="tag">${esc(p.category.name)}</span>`:''}</div></div></div>
