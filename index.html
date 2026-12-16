@@ -61,7 +61,10 @@ aside{position:sticky;top:86px;height:calc(100vh - 106px);overflow-y:auto;paddin
 <div id="app"></div><div id="toast"></div>
 <div id="inst"><span style="flex:1" id="insttx">نصب برنامه روی دستگاه</span><button class="btn" id="instb">نصب</button><button class="btn" onclick="this.parentNode.style.display='none'">×</button></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js"></script>
+<script>
+window.SB_URL = 'https://otvtnqaxwnrcqtunyzgq.supabase.co';
+window.SB_KEY = 'sb_publishable_nDn2KSIljRGXOw5lF4A6gQ_GulP6XQ8';
+</script>
 <script src="app2.js"></script>
 <script>
 const sb=(window.SB_URL&&window.SB_KEY)?supabase.createClient(SB_URL,SB_KEY):null;
