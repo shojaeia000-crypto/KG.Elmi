@@ -1,0 +1,70 @@
+create or replace function app_is_admin() returns boolean language sql security definer set search_path=public as $$select exists(select 1 from profiles where id=auth.uid() and is_admin)$$;
+
+create table if not exists quizzes(id bigint generated always as identity primary key);
+alter table quizzes add column if not exists title text, add column if not exists description text, add column if not exists type text, add column if not exists questions jsonb, add column if not exists published boolean default true, add column if not exists created_at timestamptz default now();
+create table if not exists quiz_keys(quiz_id bigint primary key references quizzes(id) on delete cascade, keys jsonb);
+create table if not exists attempts(id bigint generated always as identity primary key, quiz_id bigint references quizzes(id) on delete cascade, user_id uuid references profiles(id) on delete cascade, answers jsonb, score numeric, max numeric, created_at timestamptz default now(), unique(quiz_id,user_id));
+
+create or replace function app_score() returns trigger language plpgsql security definer set search_path=public as $$
+declare q quizzes; k jsonb;
+begin
+ select * into q from quizzes where id=new.quiz_id;
+ select sum((e->>'pts')::numeric) into new.max from jsonb_array_elements(q.questions::jsonb) e;
+ new.score:=null;
+ if q.type='test' then
+  select keys::jsonb into k from quiz_keys where quiz_id=q.id;
+  select coalesce(sum(case when new.answers::jsonb->>(i-1)::text = k->>(i-1)::int then (e->>'pts')::numeric else 0 end),0) into new.score from jsonb_array_elements(q.questions::jsonb) with ordinality t(e,i);
+ end if;
+ return new;
+end$$;
+drop trigger if exists app_score on attempts;
+create trigger app_score before insert on attempts for each row execute function app_score();
+
+create table if not exists rooms(id bigint generated always as identity primary key, name text not null, is_channel boolean not null default false, owner uuid references profiles(id) on delete set null);
+create table if not exists room_members(room_id bigint references rooms(id) on delete cascade, user_id uuid references profiles(id) on delete cascade, primary key(room_id,user_id));
+create table if not exists room_messages(id bigint generated always as identity primary key, room_id bigint not null references rooms(id) on delete cascade, user_id uuid not null references profiles(id) on delete cascade, body text not null, created_at timestamptz default now());
+insert into rooms(name,is_channel) select 'کانال اصلی',true where not exists(select 1 from rooms where is_channel);
+create or replace function app_member(r bigint) returns boolean language sql security definer set search_path=public as $$select exists(select 1 from room_members where room_id=r and user_id=auth.uid())$$;
+create or replace function app_channel(r bigint) returns boolean language sql security definer set search_path=public as $$select exists(select 1 from rooms where id=r and is_channel)$$;
+create or replace function app_owner(r bigint) returns boolean language sql security definer set search_path=public as $$select exists(select 1 from rooms where id=r and owner=auth.uid())$$;
+alter table quizzes enable row level security;
+drop policy if exists app_select on quizzes;
+create policy app_select on quizzes for select to authenticated using (published or app_is_admin());
+alter table quizzes enable row level security;
+drop policy if exists app_insert on quizzes;
+create policy app_insert on quizzes for insert to authenticated with check (app_is_admin());
+alter table quizzes enable row level security;
+drop policy if exists app_delete on quizzes;
+create policy app_delete on quizzes for delete to authenticated using (app_is_admin());
+alter table quiz_keys enable row level security;
+drop policy if exists app_all on quiz_keys;
+create policy app_all on quiz_keys for all to authenticated using (app_is_admin()) with check (app_is_admin());
+alter table attempts enable row level security;
+drop policy if exists app_select on attempts;
+create policy app_select on attempts for select to authenticated using (user_id=auth.uid() or app_is_admin());
+alter table attempts enable row level security;
+drop policy if exists app_insert on attempts;
+create policy app_insert on attempts for insert to authenticated with check (user_id=auth.uid());
+alter table attempts enable row level security;
+drop policy if exists app_update on attempts;
+create policy app_update on attempts for update to authenticated using (app_is_admin());
+alter table rooms enable row level security;
+drop policy if exists app_select on rooms;
+create policy app_select on rooms for select to authenticated using (is_channel or owner=auth.uid() or app_member(id));
+alter table rooms enable row level security;
+drop policy if exists app_insert on rooms;
+create policy app_insert on rooms for insert to authenticated with check (owner=auth.uid() and not is_channel);
+alter table room_members enable row level security;
+drop policy if exists app_select on room_members;
+create policy app_select on room_members for select to authenticated using (app_member(room_id) or app_owner(room_id));
+alter table room_members enable row level security;
+drop policy if exists app_insert on room_members;
+create policy app_insert on room_members for insert to authenticated with check (app_owner(room_id));
+alter table room_messages enable row level security;
+drop policy if exists app_select on room_messages;
+create policy app_select on room_messages for select to authenticated using (app_channel(room_id) or app_member(room_id));
+alter table room_messages enable row level security;
+drop policy if exists app_insert on room_messages;
+create policy app_insert on room_messages for insert to authenticated with check (user_id=auth.uid() and ((app_channel(room_id) and app_is_admin()) or (not app_channel(room_id) and app_member(room_id))));
+do $$begin alter publication supabase_realtime add table room_messages; exception when duplicate_object then null; end$$;
+notify pgrst, 'reload schema';

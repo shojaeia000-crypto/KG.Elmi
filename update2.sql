@@ -1,0 +1,30 @@
+do $$
+declare t text;
+begin
+ select format_type(atttypid,atttypmod) into t from pg_attribute where attrelid='posts'::regclass and attname='id';
+ execute format('create table if not exists reactions(post_id %s references posts(id) on delete cascade, user_id uuid references profiles(id) on delete cascade, emoji text not null, primary key(post_id,user_id))',t);
+ execute format('create table if not exists comments(id bigint generated always as identity primary key, post_id %s not null references posts(id) on delete cascade, user_id uuid not null references profiles(id) on delete cascade, body text not null, created_at timestamptz default now())',t);
+end$$;
+insert into reactions(post_id,user_id,emoji) select post_id,user_id,'❤' from likes on conflict do nothing;
+alter table reactions enable row level security;
+drop policy if exists app_select on reactions;
+create policy app_select on reactions for select to authenticated using (true);
+alter table reactions enable row level security;
+drop policy if exists app_insert on reactions;
+create policy app_insert on reactions for insert to authenticated with check (user_id=auth.uid());
+alter table reactions enable row level security;
+drop policy if exists app_update on reactions;
+create policy app_update on reactions for update to authenticated using (user_id=auth.uid()) with check (user_id=auth.uid());
+alter table reactions enable row level security;
+drop policy if exists app_delete on reactions;
+create policy app_delete on reactions for delete to authenticated using (user_id=auth.uid());
+alter table comments enable row level security;
+drop policy if exists app_select on comments;
+create policy app_select on comments for select to authenticated using (true);
+alter table comments enable row level security;
+drop policy if exists app_insert on comments;
+create policy app_insert on comments for insert to authenticated with check (user_id=auth.uid());
+alter table comments enable row level security;
+drop policy if exists app_delete on comments;
+create policy app_delete on comments for delete to authenticated using (user_id=auth.uid() or app_is_admin());
+notify pgrst, 'reload schema';
